@@ -1,0 +1,432 @@
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Trash2, Shield, User, BarChart2, FileText, Lock, LogOut, Camera, UserPlus } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+
+const API_BASE = "http://localhost:5000/api";
+
+function App() {
+  // Navigation & Authentication States
+  const [view, setView] = useState('landing'); // 'landing', 'student_dash', 'admin_dash'
+  const [studentAuth, setStudentAuth] = useState(null); 
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+
+  // Student Portal Form Inputs
+  const [loginAdmissionNo, setLoginAdmissionNo] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  
+  // Registration Inputs
+  const [regAdmissionNo, setRegAdmissionNo] = useState('');
+  const [regName, setRegName] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regDept, setRegDept] = useState('Computer Engineering');
+  const [regSem, setRegSem] = useState('S6');
+
+  // Edit Profile Inputs
+  const [editName, setEditName] = useState('');
+  const [editDept, setEditDept] = useState('');
+  const [editSem, setEditSem] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+
+  // Feedback Inputs
+  const [department, setDepartment] = useState('Computer Engineering');
+  const [semester, setSemester] = useState('S6');
+  const [teacherRating, setTeacherRating] = useState(5);
+  const [infrastructureRating, setInfrastructureRating] = useState(5);
+  const [comments, setComments] = useState('');
+  const [isAnonymous, setIsAnonymous] = useState(false);
+
+  // Admin Data Storage
+  const [adminFeedback, setAdminFeedback] = useState([]);
+  const [analyticsData, setAnalyticsData] = useState([]);
+
+  const handleStudentRegister = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.post(`${API_BASE}/student/register`, {
+        admissionNo: regAdmissionNo,
+        name: regName,
+        password: regPassword,
+        department: regDept,
+        semester: regSem
+      });
+      alert("🎉 Account created successfully! You can now log in.");
+      setRegAdmissionNo(''); setRegName(''); setRegPassword('');
+    } catch (err) {
+      alert(err.response?.data?.error || "Registration failed");
+    }
+  };
+
+  const handleStudentLogin = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await axios.post(`${API_BASE}/student/login`, {
+        admissionNo: loginAdmissionNo,
+        password: loginPassword
+      });
+      setStudentAuth(res.data.student);
+      setEditName(res.data.student.name);
+      setEditDept(res.data.student.department);
+      setEditSem(res.data.student.semester);
+      setView('student_dash');
+    } catch (err) {
+      alert(err.response?.data?.error || "Login Verification Denied");
+    }
+  };
+
+  const handleProfileUpdate = async (e) => {
+    e.preventDefault();
+    const formData = new FormData();
+    formData.append('name', editName);
+    formData.append('department', editDept);
+    formData.append('semester', editSem);
+    if (selectedFile) formData.append('profilePic', selectedFile);
+
+    try {
+      const res = await axios.put(`${API_BASE}/student/profile/${studentAuth.admissionNo}`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      alert("🎉 Profile metadata & photo saved permanently!");
+      setStudentAuth(res.data.student);
+      setSelectedFile(null);
+    } catch (err) {
+      alert("Profile update error: " + err.message);
+    }
+  };
+
+  const handleFeedbackSubmit = async (e) => {
+    e.preventDefault();
+    const submission = {
+      studentId: studentAuth.admissionNo,
+      studentName: studentAuth.name,
+      isAnonymous,
+      department,
+      semester,
+      teacherRating,
+      infrastructureRating,
+      comments
+    };
+
+    try {
+      await axios.post(`${API_BASE}/feedback`, submission);
+      alert("🎉 Feedback saved permanently in the Cloud engine!");
+      setComments('');
+    } catch (err) {
+      alert("Friction saving submission: " + err.message);
+    }
+  };
+
+  const fetchAdminData = async () => {
+    try {
+      const res = await axios.get(`${API_BASE}/feedback/admin`);
+      setAdminFeedback(res.data);
+      
+      const deptData = {};
+      res.data.forEach(item => {
+        if (!deptData[item.department]) {
+          deptData[item.department] = { name: item.department, total: 0, count: 0 };
+        }
+        deptData[item.department].total += (item.teacherRating + item.infrastructureRating) / 2;
+        deptData[item.department].count += 1;
+      });
+      setAnalyticsData(Object.values(deptData).map(d => ({
+        name: d.name,
+        AverageRating: parseFloat((d.total / d.count).toFixed(1))
+      })));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleAdminAuth = (e) => {
+    e.preventDefault();
+    if (adminPassword === "admin@gptn") {
+      setIsAdminAuthenticated(true);
+      setShowAdminModal(false);
+      setAdminPassword('');
+      fetchAdminData();
+      setView('admin_dash');
+    } else {
+      alert("❌ Vault authorization failed. Access denied.");
+    }
+  };
+
+  const handleStatusChange = async (id, newStatus) => {
+    try {
+      await axios.put(`${API_BASE}/feedback/status/${id}`, { status: newStatus });
+      fetchAdminData();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteFeedback = async (id) => {
+    if (window.confirm("Wipe this record permanently?")) {
+      try {
+        await axios.delete(`${API_BASE}/feedback/${id}`);
+        fetchAdminData();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  return (
+    <div style={{ fontFamily: 'sans-serif', padding: '20px', maxWidth: '1200px', margin: '0 auto', color: '#333' }}>
+      
+      {/* GLOBAL BANNER */}
+      <header style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '3px solid #007bff', paddingBottom: '15px', alignItems: 'center' }}>
+        <h1 style={{ fontSize: '24px', color: '#007bff', margin: 0, cursor: 'pointer' }} onClick={() => setView('landing')}>GPT Nedumangad Feedback Hub</h1>
+        {view !== 'landing' && (
+          <button onClick={() => { setStudentAuth(null); setIsAdminAuthenticated(false); setView('landing'); }} style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 15px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+            <LogOut size={16}/> Sign Out
+          </button>
+        )}
+      </header>
+
+      {/* --- 1. GATEWAY UNIFIED LANDING PAGE --- */}
+      {view === 'landing' && (
+        <div style={{ marginTop: '30px', textAlign: 'center' }}>
+          <h2 style={{ color: '#555', margin: '30px 0 10px' }}>Unified Governance System</h2>
+          <p style={{ color: '#777', marginBottom: '30px' }}>Welcome. Please select your institutional gateway portal below.</p>
+          
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '30px', justifyContent: 'center' }}>
+            
+            {/* Student Account Portal Container */}
+            <div style={{ background: '#fcfcfc', border: '1px solid #ddd', borderRadius: '8px', padding: '25px', width: '400px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
+              <User size={36} color="#007bff" />
+              <h3>Student Gateway</h3>
+              
+              {/* Login Form */}
+              <form onSubmit={handleStudentLogin} style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'left' }}>
+                <label><b>Admission Number:</b></label>
+                <input type="text" required value={loginAdmissionNo} onChange={(e) => setLoginAdmissionNo(e.target.value)} placeholder="e.g. DET2026001" style={{ padding: '8px', border: '1px solid #ccc', borderRadius: '4px' }} />
+                <label><b>Password:</b></label>
+                <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="••••••••" style={{ padding: '8px', border: '1px solid #ccc', borderRadius: '4px' }} />
+                <button type="submit" style={{ padding: '10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Sign Into Dashboard</button>
+              </form>
+
+              <hr style={{ margin: '20px 0', border: '0', borderTop: '1px solid #eee' }} />
+              
+              {/* Registration Section */}
+              <h4><UserPlus size={16}/> Create Student Account</h4>
+              <form onSubmit={handleStudentRegister} style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'left', background: '#f1f7ff', padding: '15px', borderRadius: '6px' }}>
+                <input type="text" placeholder="Admission Number" required value={regAdmissionNo} onChange={(e) => setRegAdmissionNo(e.target.value)} style={{ padding: '6px' }} />
+                <input type="text" placeholder="Full Name" required value={regName} onChange={(e) => setRegName(e.target.value)} style={{ padding: '6px' }} />
+                <input type="password" placeholder="Create Secure Password" required value={regPassword} onChange={(e) => setRegPassword(e.target.value)} style={{ padding: '6px' }} />
+                <select value={regDept} onChange={(e) => setRegDept(e.target.value)} style={{ padding: '6px' }}>
+                  <option>Computer Engineering</option>
+                  <option>Electronics & Communication</option>
+                  <option>Electrical & Electronics</option>
+                </select>
+                <select value={regSem} onChange={(e) => setRegSem(e.target.value)} style={{ padding: '6px' }}>
+                  <option>S1</option><option>S2</option><option>S3</option><option>S4</option><option>S5</option><option>S6</option>
+                </select>
+                <button type="submit" style={{ padding: '6px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Register Account</button>
+              </form>
+            </div>
+
+            {/* Admin Vault Portal Trigger */}
+            <div style={{ background: '#fcfcfc', border: '1px solid #ddd', borderRadius: '8px', padding: '25px', width: '300px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', boxShadow: '0 4px 6px rgba(0,0,0,0.05)' }}>
+              <Lock size={46} color="#28a745" />
+              <h3>Administrative Vault</h3>
+              <p style={{ color: '#666', fontSize: '14px', textAlign: 'center' }}>Secure monitoring analytics interface intended for institutional faculty oversight boards.</p>
+              <button onClick={() => setShowAdminModal(true)} style={{ width: '100%', padding: '12px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', marginTop: '20px' }}>Authorize Access</button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN SECURITY MODAL */}
+      {showAdminModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
+          <div style={{ background: 'white', padding: '30px', borderRadius: '8px', width: '340px', textAlign: 'center' }}>
+            <h3>Enter Administrative Key</h3>
+            <form onSubmit={handleAdminAuth}>
+              <input type="password" required value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="••••••••" style={{ width: '90%', padding: '10px', margin: '15px 0', border: '1px solid #ccc', textAlign: 'center', fontSize: '16px' }} />
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                <button type="button" onClick={() => setShowAdminModal(false)} style={{ padding: '8px 15px', background: '#ccc', border: 'none', borderRadius: '4px' }}>Cancel</button>
+                <button type="submit" style={{ padding: '8px 15px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px' }}>Unlock Vault</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* --- 2. ADVANCED STUDENT PROFILE DASHBOARD --- */}
+      {view === 'student_dash' && studentAuth && (
+        <div style={{ marginTop: '20px', display: 'flex', gap: '30px', flexWrap: 'wrap' }}>
+          
+          {/* Left Profile Card Panel */}
+          <div style={{ flex: '1', minWidth: '320px', background: '#f9f9f9', padding: '20px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <div style={{ position: 'relative', display: 'inline-block' }}>
+                <img 
+                  src={studentAuth.profilePic ? `http://localhost:5000${studentAuth.profilePic}` : "https://via.placeholder.com/120"} 
+                  alt="Profile" 
+                  style={{ width: '120px', height: '120px', borderRadius: '50%', objectFit: 'cover', border: '3px solid #007bff' }} 
+                />
+                <label style={{ position: 'absolute', bottom: '0', right: '0', background: '#007bff', color: 'white', padding: '6px', borderRadius: '50%', cursor: 'pointer' }}>
+                  <Camera size={16}/>
+                  <input type="file" onChange={(e) => setSelectedFile(e.target.files[0])} style={{ display: 'none' }} />
+                </label>
+              </div>
+              <h3 style={{ margin: '10px 0 2px' }}>{studentAuth.name}</h3>
+              <p style={{ color: '#777', margin: 0 }}>ID: {studentAuth.admissionNo}</p>
+              {selectedFile && <p style={{ fontSize: '12px', color: 'green', marginTop: '5px' }}>📍 {selectedFile.name} staged</p>}
+            </div>
+
+            <form onSubmit={handleProfileUpdate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <label><b>Display Name:</b></label>
+              <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} style={{ padding: '8px' }} />
+              
+              <label><b>Department:</b></label>
+              <select value={editDept} onChange={(e) => setEditDept(e.target.value)} style={{ padding: '8px' }}>
+                <option>Computer Engineering</option>
+                <option>Electronics & Communication</option>
+                <option>Electrical & Electronics</option>
+              </select>
+
+              <label><b>Current Semester:</b></label>
+              <select value={editSem} onChange={(e) => setEditSem(e.target.value)} style={{ padding: '8px' }}>
+                <option>S1</option><option>S2</option><option>S3</option><option>S4</option><option>S5</option><option>S6</option>
+              </select>
+
+              <button type="submit" style={{ padding: '10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Save Profile Details</button>
+            </form>
+          </div>
+
+          {/* Right Core Feedback Panel */}
+          <div style={{ flex: '2', minWidth: '450px' }}>
+            <h3>File Evaluative Feedback</h3>
+            <form onSubmit={handleFeedbackSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px', background: '#fff', border: '1px solid #ddd', padding: '25px', borderRadius: '8px' }}>
+              
+              <div style={{ display: 'flex', gap: '20px' }}>
+                <div style={{ flex: 1 }}>
+                  <label><b>Target Department:</b></label>
+                  <select value={department} onChange={(e) => setDepartment(e.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
+                    <option>Computer Engineering</option>
+                    <option>Electronics & Communication</option>
+                    <option>Electrical & Electronics</option>
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label><b>Semester Context:</b></label>
+                  <select value={semester} onChange={(e) => setSemester(e.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
+                    <option>S1</option><option>S2</option><option>S3</option><option>S4</option><option>S5</option><option>S6</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label><b>Teacher Evaluation Rating (1-5 Metrics):</b></label>
+                <input type="number" min="1" max="5" value={teacherRating} onChange={(e) => setTeacherRating(Number(e.target.value))} style={{ padding: '8px', width: '60px', marginLeft: '10px' }} />
+              </div>
+
+              <div>
+                <label><b>Infrastructure Quality Score (1-5 Metrics):</b></label>
+                <input type="number" min="1" max="5" value={infrastructureRating} onChange={(e) => setInfrastructureRating(Number(e.target.value))} style={{ padding: '8px', width: '60px', marginLeft: '10px' }} />
+              </div>
+
+              <div>
+                <label><b>Detailed Constructive Review Comments:</b></label>
+                <textarea required rows="4" value={comments} onChange={(e) => setComments(e.target.value)} placeholder="Provide constructive criticism regarding syllabus handling or maintenance issues..." style={{ width: '96%', padding: '10px', marginTop: '5px' }}></textarea>
+              </div>
+
+              <div>
+                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <input type="checkbox" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} />
+                  <Shield size={18} color="orange"/> Mask Identity: Submit Form Anonymously
+                </label>
+              </div>
+
+              <button type="submit" style={{ padding: '12px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>Submit System Feedback</button>
+            </form>
+          </div>
+
+        </div>
+      )}
+
+      {/* --- 3. FACULTY DASHBOARD & OVERVIEW --- */}
+      {view === 'admin_dash' && isAdminAuthenticated && (
+        <div style={{ marginTop: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3>Administrative Analytics Portal</h3>
+            <button onClick={() => window.print()} style={{ padding: '8px 12px', background: '#6c757d', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <FileText size={16} /> Print/Generate PDF Report
+            </button>
+          </div>
+
+          {analyticsData.length > 0 && (
+            <div style={{ height: 220, background: '#fff', padding: '10px', border: '1px solid #ddd', margin: '20px 0', borderRadius: '6px' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analyticsData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="name" />
+                  <YAxis domain={[0, 5]} />
+                  <Tooltip />
+                  <Bar dataKey="AverageRating" fill="#28a745" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '15px', fontSize: '14px' }}>
+            <thead>
+              <tr style={{ background: '#eee', textAlign: 'left' }}>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Student ID</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Department</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Sem</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Rating</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Comments</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Action Log Status</th>
+                <th style={{ padding: '10px', border: '1px solid #ddd' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {adminFeedback.map((item) => (
+                <tr key={item._id}>
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}><b>{item.studentId}</b></td>
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}>{item.department}</td>
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}>{item.semester}</td>
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}>{item.teacherRating} ⭐</td>
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}>{item.comments}</td>
+                  
+                  <td style={{ padding: '10px', border: '1px solid #ddd' }}>
+                    <select 
+                      value={item.status} 
+                      onChange={(e) => handleStatusChange(item._id, e.target.value)}
+                      style={{ 
+                        padding: '4px', 
+                        borderRadius: '4px',
+                        background: item.status === 'Pending Review' ? '#fff3cd' : item.status === 'Forwarded to HOD' ? '#cff4fc' : '#d1e7dd',
+                        color: '#000',
+                        border: '1px solid #ccc'
+                      }}
+                    >
+                      <option>Pending Review</option>
+                      <option>Forwarded to HOD</option>
+                      <option>Action Taken / Resolved</option>
+                    </select>
+                  </td>
+
+                  <td style={{ padding: '10px', border: '1px solid #ddd', textAlign: 'center' }}>
+                    <button onClick={() => handleDeleteFeedback(item._id)} style={{ background: 'none', border: 'none', color: 'red', cursor: 'pointer' }}>
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+    </div>
+  );
+}
+
+export default App;
